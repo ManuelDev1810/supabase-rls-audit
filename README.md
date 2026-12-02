@@ -53,7 +53,7 @@ npx supabase-rls-audit https://your-app.com --json > report.json
 Options:
 
 ```
---tables a,b,c       Check only these tables
+--tables a,b,c       Check exactly these tables (use it when the table list is hidden)
 --skip-probe         When the schema is hidden, do not probe common table names
 --max-tables <n>     Limit tables checked (default 200)
 --timeout <ms>       Per-request timeout (default 10000)
@@ -67,7 +67,7 @@ and fail the build when a table leaks.
 ## What the output looks like
 
 ```
-supabase-rls-audit v0.1.0
+supabase-rls-audit v0.2.0
 Target: https://abcdefgh.supabase.co   Key: anon (JWT, project abcdefgh)   App: https://your-app.com
 
 Score: 10/100   Grade F
@@ -95,8 +95,11 @@ Run `npm run demo` in a clone of this repo to see it against a built-in fake pro
 ## How it works
 
 1. **Schema**: PostgREST publishes an OpenAPI document at `/rest/v1/` that lists exposed tables,
-   views, RPCs and columns. If it is hidden, the tool probes about fifty common table names
-   (`users`, `orders`, `messages`, ...) unless you pass `--tables` or `--skip-probe`.
+   views, RPCs and columns. The new `sb_publishable_` keys cannot read it, so on newer projects
+   the tool tries the table names your app's code queries (`.from("name")`, when you give it the
+   app URL) plus about fifty common names (`users`, `orders`, `messages`, ...). The report says
+   when names were guessed. To be sure every table is checked, pass `--tables` or run the SQL
+   report below.
 2. **Tables**: for each one, `GET /rest/v1/<table>?select=*&limit=5` with the public key, plus
    `Prefer: count=estimated` to learn how many rows are visible. Rows coming back means exposed.
    An empty array means RLS is working or the table is empty; from the outside those look the
@@ -118,14 +121,16 @@ Run `npm run demo` in a clone of this repo to see it against a built-in fake pro
 
 ## The owner-side view
 
-`sql/rls-report.sql` runs in Supabase > SQL Editor and shows, for every table in `public`:
-whether RLS is enabled, every policy and its expression, tables with RLS on but no policies,
-policies that are effectively `true` or only check `auth.role()`, grants to `anon` and
-`authenticated`, public buckets, and `security definer` functions. Read-only.
+`sql/rls-report.sql` runs in Supabase > SQL Editor and returns one table, worst first, covering
+every table in `public`: RLS off and readable by the public key (CRITICAL), policies that let
+everyone in, such as `using (true)` or only `auth.role()` checks (HIGH), RLS off without access
+today, public buckets and `security definer` functions (MEDIUM), RLS on with no policies (INFO),
+and the rest (OK). Each row comes with the SQL to fix it. Read-only.
 
 ## Fixing what it finds
 
-- **Readable table**: `alter table public.<table> enable row level security;` then write
+- **Readable table**: either RLS is off or a policy lets everyone read (`using (true)`); the SQL
+  report tells you which. Drop the open policy, or `alter table public.<table> enable row level security;`, then write
   policies that scope rows to the owner, for example
   `create policy "own rows" on public.<table> for select using (auth.uid() = user_id);`.
   A policy that only checks `auth.role() = 'authenticated'` is not a fix when signups are open.

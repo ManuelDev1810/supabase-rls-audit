@@ -34,6 +34,8 @@ export async function startMockServer(): Promise<{ url: string; close: () => Pro
         return json(200, [], { "content-range": "*/0" });
       case "/rest/v1/secrets":
         return json(401, { code: "42501", message: "permission denied for table secrets" });
+      case "/rest/v1/staff_notes":
+        return json(200, [{ id: 1, author: "Dr. A", note: "call back" }], { "content-range": "0-0/2" });
       case "/auth/v1/settings":
         return json(200, { external: { email: true, google: true, github: false }, disable_signup: false, mailer_autoconfirm: true });
       case "/storage/v1/bucket":
@@ -44,7 +46,7 @@ export async function startMockServer(): Promise<{ url: string; close: () => Pro
       case "/assets/index.js":
         res.writeHead(200, { "content-type": "text/javascript" });
         return res.end(
-          `const u="https://mockproject.supabase.co";const k="${ANON_KEY}";const s="${SERVICE_KEY}";const st="sk_live_abcdefghijklmnop1234";`,
+          `const u="https://mockproject.supabase.co";const k="${ANON_KEY}";const s="${SERVICE_KEY}";const st="sk_live_abcdefghijklmnop1234";sb.from("staff_notes").select("*");sb.storage.from("avatars");`,
         );
       default:
         return json(404, { message: "not found" });

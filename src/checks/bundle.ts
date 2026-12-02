@@ -24,7 +24,7 @@ export interface ScanResult extends BundleScan {
 }
 
 export function emptyScan(): ScanResult {
-  return { scriptsScanned: 0, supabaseUrls: [], keys: [], otherSecrets: [], discovered: {} };
+  return { scriptsScanned: 0, supabaseUrls: [], keys: [], otherSecrets: [], tableNames: [], discovered: {} };
 }
 
 /** Pure text scan, so it is testable without a network. */
@@ -50,6 +50,11 @@ export function scanText(body: string, where: string, into: ScanResult = emptySc
     const kind = m[1] === "secret" ? "secret" : "publishable";
     if (kind === "publishable" && !into.discovered.anonKey) into.discovered.anonKey = m[0];
     push(into.keys, kind, m[0]);
+  }
+  // supabase.from("patients") survives minification as a string literal. storage.from("bucket") also
+  // matches; those names simply come back as not-found tables.
+  for (const m of body.matchAll(/\.from\(\s*["'`]([A-Za-z_][A-Za-z0-9_]{0,62})["'`]\s*\)/g)) {
+    if (m[1] && !into.tableNames.includes(m[1])) into.tableNames.push(m[1]);
   }
   for (const [re, kind] of OTHER_SECRETS) {
     for (const m of body.matchAll(re)) push(into.otherSecrets, kind, m[0]);

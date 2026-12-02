@@ -21,7 +21,7 @@ Options
   --app <url>          Deployed app to scan for embedded keys (auto-discovers URL and key)
   --url <url>          Supabase project URL
   --key <key>          Public anon / publishable key (never the service_role key)
-  --tables a,b,c       Check only these tables (skips discovery and probing)
+  --tables a,b,c       Check exactly these tables (use it when the table list is hidden)
   --skip-probe         Do not probe common table names when the schema is hidden
   --max-tables <n>     Limit tables checked (default 200)
   --timeout <ms>       Per-request timeout (default 10000)

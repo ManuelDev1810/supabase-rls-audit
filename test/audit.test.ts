@@ -4,7 +4,7 @@ import { runAudit } from "../src/audit.ts";
 import { classifyKey, mask } from "../src/keys.ts";
 import { detectPii } from "../src/pii.ts";
 import { scanText } from "../src/checks/bundle.ts";
-import { scoreReport } from "../src/report.ts";
+import { buildFindings, scoreReport } from "../src/report.ts";
 import { ANON_KEY, SERVICE_KEY, startMockServer } from "./mock-server.ts";
 
 test("classifies Supabase keys", () => {
@@ -92,4 +92,39 @@ test("falls back to probing when the schema is hidden", async () => {
   } finally {
     await srv.close();
   }
+});
+
+test("reads table names from the app's code", () => {
+  const r = scanText(`a.from("patients").select("*");b.from('staff_notes');c.storage.from("docs");Array.from(x)`, "inline");
+  assert.deepEqual(r.tableNames, ["patients", "staff_notes", "docs"]);
+});
+
+test("hidden schema: checks names from the app's code and says names were guessed", async () => {
+  const srv = await startMockServer();
+  try {
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (u.endsWith("/rest/v1/")) return new Response("{}", { status: 401 });
+      return fetch(input, init);
+    };
+    const r = await runAudit({ url: srv.url, key: ANON_KEY, app: srv.url, fetchImpl, timeoutMs: 3000 });
+    assert.equal(r.tableSource, "guessed");
+    assert.deepEqual(r.tablesFromApp, ["staff_notes", "avatars"]);
+    assert.equal(r.tables[0]?.name, "staff_notes");
+    assert.equal(r.tables.find((t) => t.name === "staff_notes")?.status, "exposed");
+    const guessed = r.findings.find((f) => f.id === "tables-guessed");
+    assert.ok(guessed);
+    assert.match(guessed.detail, /staff_notes/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("no bucket-listing finding when there are no buckets", () => {
+  const base = {
+    generatedAt: "", supabaseUrl: "", keyType: "", schemaExposed: false, tableSource: "given" as const,
+    guessedNames: 0, tablesFromApp: [], tables: [], rpcs: [],
+  };
+  assert.ok(!buildFindings({ ...base, storage: { listed: true, buckets: [] } }).some((f) => f.id === "buckets-listable"));
+  assert.ok(buildFindings({ ...base, storage: { listed: true, buckets: [{ name: "a", public: false }] } }).some((f) => f.id === "buckets-listable"));
 });

@@ -24,7 +24,9 @@ export function buildFindings(r: Partial): Finding[] {
         `${rows} visible without logging in. Columns: ${t.columns.join(", ") || "unknown"}.` +
         (pii.length ? ` Personal or secret data: ${pii.join(", ")}.` : ""),
       fix:
-        `alter table public."${t.name}" enable row level security; then add policies scoped to auth.uid(). ` +
+        `Either RLS is off on this table or a policy lets everyone read it (for example using (true)); ` +
+        `sql/rls-report.sql shows which. RLS off: alter table public."${t.name}" enable row level security; ` +
+        `open policy: drop it and write one scoped to auth.uid(). ` +
         `If the table is meant to be public, make sure nothing personal lives in it.`,
     });
   }
@@ -67,12 +69,13 @@ export function buildFindings(r: Partial): Finding[] {
         fix: "Make the bucket private and serve files through signed URLs (storage.from(bucket).createSignedUrl).",
       });
     }
-    if (r.storage.listed) {
+    // An empty list means nothing to enumerate (or RLS hid every bucket): not worth a finding.
+    if (r.storage.listed && r.storage.buckets.length > 0) {
       f.push({
         id: "buckets-listable",
         severity: "low",
         title: "Storage buckets can be listed with the public key",
-        detail: `Anyone can enumerate your buckets: ${r.storage.buckets.map((b) => b.name).join(", ") || "none"}.`,
+        detail: `Anyone can enumerate your buckets: ${r.storage.buckets.map((b) => b.name).join(", ")}.`,
         fix: "Remove the select policy on storage.buckets for anon, or accept it if bucket names are not sensitive.",
       });
     }
@@ -88,6 +91,21 @@ export function buildFindings(r: Partial): Finding[] {
         (r.rpcs.length ? ` and ${plural(r.rpcs.length, "RPC function")} (${r.rpcs.join(", ")})` : "") +
         ` with column names. Harmless when RLS is right; a map for attackers when it is not.`,
       fix: "Keep RLS tight on every exposed table. Review each RPC: a security definer function returns whatever it queries, regardless of RLS.",
+    });
+  }
+
+  if (r.tableSource === "guessed") {
+    const fromApp = r.tablesFromApp.length
+      ? ` plus ${plural(r.tablesFromApp.length, "name")} found in your app's code (${r.tablesFromApp.join(", ")})`
+      : "";
+    f.push({
+      id: "tables-guessed",
+      severity: "info",
+      title: "Your table list is hidden, so table names were guessed",
+      detail:
+        `The public key cannot list your tables (normal with sb_publishable_ keys and newer projects). ` +
+        `Checked ${plural(r.guessedNames, "common name")}${fromApp}. A table with any other name was not checked.`,
+      fix: "Re-run with --tables listing every table (or with your app URL so names are read from its code), or run sql/rls-report.sql in the SQL Editor, which sees every table.",
     });
   }
 
@@ -206,14 +224,15 @@ export function formatText(r: AuditReport, o: FormatOptions): string {
       L.push(`  ${t.name.padEnd(w)}  ${status}  ${rows.padEnd(10)} ${pii}${note}`);
     }
     const probedMissing = r.tables.length - shown.length;
-    if (probedMissing) L.push(c.dim(`  (${probedMissing} probed names did not exist)`));
+    if (probedMissing) L.push(c.dim(`  (${probedMissing} guessed names did not exist)`));
     L.push("");
   }
   if (r.bundle) {
     L.push(c.bold("Front-end bundle"));
     L.push(
       `  ${plural(r.bundle.scriptsScanned, "source")} scanned. Supabase URLs: ${r.bundle.supabaseUrls.join(", ") || "none"}. ` +
-      `Keys: ${r.bundle.keys.map((k) => k.kind).join(", ") || "none"}. Other secrets: ${r.bundle.otherSecrets.length}.`,
+      `Keys: ${r.bundle.keys.map((k) => k.kind).join(", ") || "none"}. Other secrets: ${r.bundle.otherSecrets.length}. ` +
+      `Tables used in code: ${r.bundle.tableNames.join(", ") || "none found"}.`,
     );
     L.push("");
   }

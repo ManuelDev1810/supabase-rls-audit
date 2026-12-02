@@ -40,6 +40,8 @@ export interface BundleScan {
   supabaseUrls: string[];
   keys: BundleKey[];
   otherSecrets: BundleKey[];
+  /** Table names the app's code queries with .from("name"); used when the schema is hidden. */
+  tableNames: string[];
 }
 
 export interface AuthInfo {
@@ -76,6 +78,12 @@ export interface AuditReport {
   keyType: string;
   app?: string;
   schemaExposed: boolean;
+  /** How the table list was built: from the schema, guessed (common names + app code), or given with --tables. */
+  tableSource: "schema" | "guessed" | "given" | "none";
+  /** Common names tried when the schema was hidden (0 otherwise). */
+  guessedNames: number;
+  /** Table names found in the app's code. */
+  tablesFromApp: string[];
   tables: TableResult[];
   rpcs: string[];
   auth?: AuthInfo;

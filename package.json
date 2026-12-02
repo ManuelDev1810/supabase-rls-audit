@@ -1,6 +1,6 @@
 {
   "name": "supabase-rls-audit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Black-box security check for Supabase apps: finds tables anyone can read with the public key, service keys leaked in your front-end bundle, public buckets and open signups. Built for Lovable, Bolt, v0 and hand-written apps alike.",
   "type": "module",
   "bin": {

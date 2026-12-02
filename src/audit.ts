@@ -63,15 +63,29 @@ export async function runAudit(opts: AuditOptions): Promise<AuditReport> {
 
   log("discovering schema");
   const schema = await discoverSchema(ctx);
+  const tablesFromApp = bundle?.tableNames ?? [];
   let candidates: { name: string; columns: string[] }[];
+  let tableSource: AuditReport["tableSource"];
+  let guessedNames = 0;
   if (opts.tables?.length) {
+    tableSource = "given";
     candidates = opts.tables.map((name) => ({ name, columns: [] }));
   } else if (schema.exposed) {
+    tableSource = "schema";
     candidates = schema.tables;
-  } else if (opts.probe !== false) {
-    log("schema hidden; probing common table names");
-    candidates = COMMON_TABLES.map((name) => ({ name, columns: [] }));
+  } else if (opts.probe !== false || tablesFromApp.length) {
+    // Publishable keys (sb_publishable_) cannot read the schema, so this is the normal path on newer projects.
+    // Names from the app's own code go first so --max-tables never cuts them.
+    tableSource = "guessed";
+    const common = opts.probe !== false ? COMMON_TABLES : [];
+    guessedNames = common.filter((n) => !tablesFromApp.includes(n)).length;
+    log(
+      `schema hidden; trying ${tablesFromApp.length ? `${tablesFromApp.length} table name(s) from the app's code and ` : ""}` +
+        `${guessedNames} common names`,
+    );
+    candidates = [...new Set([...tablesFromApp, ...common])].map((name) => ({ name, columns: [] }));
   } else {
+    tableSource = "none";
     candidates = [];
   }
   candidates = candidates.slice(0, maxTables);
@@ -86,12 +100,21 @@ export async function runAudit(opts: AuditOptions): Promise<AuditReport> {
     keyType: describeKey(keyInfo),
     app: opts.app,
     schemaExposed: schema.exposed,
+    tableSource,
+    guessedNames,
+    tablesFromApp,
     tables,
     rpcs: schema.rpcs,
     auth,
     storage,
     bundle: bundle
-      ? { scriptsScanned: bundle.scriptsScanned, supabaseUrls: bundle.supabaseUrls, keys: bundle.keys, otherSecrets: bundle.otherSecrets }
+      ? {
+          scriptsScanned: bundle.scriptsScanned,
+          supabaseUrls: bundle.supabaseUrls,
+          keys: bundle.keys,
+          otherSecrets: bundle.otherSecrets,
+          tableNames: bundle.tableNames,
+        }
       : undefined,
   };
   const findings = buildFindings(partial);
